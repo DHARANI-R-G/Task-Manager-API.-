@@ -14,8 +14,15 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL;
 export default function Home() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [title, setTitle] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingTitle, setEditingTitle] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
+  // ============================================================
+  // GET /tasks
+  // Fetch all tasks from the FastAPI backend
+  // ============================================================
 
   async function fetchTasks() {
     try {
@@ -37,21 +44,31 @@ export default function Home() {
     }
   }
 
+  // ============================================================
+  // POST /tasks
+  // Create a new task
+  // ============================================================
+
   async function createTask(event: FormEvent) {
     event.preventDefault();
 
-    if (!title.trim()) {
+    const trimmedTitle = title.trim();
+
+    if (!trimmedTitle) {
+      setError("Please enter a task.");
       return;
     }
 
     try {
+      setError("");
+
       const response = await fetch(`${API_URL}/tasks`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          title: title.trim(),
+          title: trimmedTitle,
           done: false,
         }),
       });
@@ -61,6 +78,7 @@ export default function Home() {
       }
 
       setTitle("");
+
       await fetchTasks();
     } catch (err) {
       console.error("Error creating task:", err);
@@ -68,8 +86,15 @@ export default function Home() {
     }
   }
 
+  // ============================================================
+  // PUT /tasks/{id}
+  // Toggle completed / not completed
+  // ============================================================
+
   async function toggleTask(task: Task) {
     try {
+      setError("");
+
       const response = await fetch(`${API_URL}/tasks/${task.id}`, {
         method: "PUT",
         headers: {
@@ -92,8 +117,77 @@ export default function Home() {
     }
   }
 
+  // ============================================================
+  // Start editing a task
+  // This only changes the frontend UI.
+  // The PUT request happens when Save is clicked.
+  // ============================================================
+
+  function startEditing(task: Task) {
+    setEditingId(task.id);
+    setEditingTitle(task.title);
+    setError("");
+  }
+
+  // ============================================================
+  // Cancel editing
+  // ============================================================
+
+  function cancelEditing() {
+    setEditingId(null);
+    setEditingTitle("");
+  }
+
+  // ============================================================
+  // PUT /tasks/{id}
+  // Save edited task title
+  // ============================================================
+
+  async function saveEdit(task: Task) {
+    const trimmedTitle = editingTitle.trim();
+
+    if (!trimmedTitle) {
+      setError("Task title cannot be empty.");
+      return;
+    }
+
+    try {
+      setError("");
+
+      const response = await fetch(`${API_URL}/tasks/${task.id}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          title: trimmedTitle,
+          done: task.done,
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`Failed to update task: ${response.status}`);
+      }
+
+      setEditingId(null);
+      setEditingTitle("");
+
+      await fetchTasks();
+    } catch (err) {
+      console.error("Error editing task:", err);
+      setError("Unable to edit task.");
+    }
+  }
+
+  // ============================================================
+  // DELETE /tasks/{id}
+  // Delete a task
+  // ============================================================
+
   async function deleteTask(id: string) {
     try {
+      setError("");
+
       const response = await fetch(`${API_URL}/tasks/${id}`, {
         method: "DELETE",
       });
@@ -109,9 +203,17 @@ export default function Home() {
     }
   }
 
+  // ============================================================
+  // Load tasks when the page opens
+  // ============================================================
+
   useEffect(() => {
     fetchTasks();
   }, []);
+
+  // ============================================================
+  // UI
+  // ============================================================
 
   return (
     <main className="min-h-screen bg-gray-100 px-6 py-12">
@@ -124,10 +226,11 @@ export default function Home() {
           Tasks stored in Google BigQuery
         </p>
 
-        <form
-          onSubmit={createTask}
-          className="mb-8 flex gap-3"
-        >
+        {/* ======================================================
+            CREATE TASK FORM
+        ====================================================== */}
+
+        <form onSubmit={createTask} className="mb-8 flex gap-3">
           <input
             type="text"
             value={title}
@@ -144,11 +247,19 @@ export default function Home() {
           </button>
         </form>
 
+        {/* ======================================================
+            ERROR MESSAGE
+        ====================================================== */}
+
         {error && (
           <div className="mb-4 rounded-lg bg-red-100 p-4 text-red-700">
             {error}
           </div>
         )}
+
+        {/* ======================================================
+            LOADING
+        ====================================================== */}
 
         {loading ? (
           <p className="text-gray-600">Loading tasks...</p>
@@ -158,38 +269,98 @@ export default function Home() {
           </div>
         ) : (
           <div className="space-y-3">
-            {tasks.map((task) => (
-              <div
-                key={task.id}
-                className="flex items-center justify-between rounded-lg bg-white p-4 shadow"
-              >
-                <div className="flex items-center gap-3">
-                  <input
-                    type="checkbox"
-                    checked={task.done}
-                    onChange={() => toggleTask(task)}
-                    className="h-5 w-5"
-                  />
+            {tasks.map((task) => {
+              const isEditing = editingId === task.id;
 
-                  <span
-                    className={
-                      task.done
-                        ? "text-gray-400 line-through"
-                        : "text-gray-900"
-                    }
-                  >
-                    {task.title}
-                  </span>
-                </div>
-
-                <button
-                  onClick={() => deleteTask(task.id)}
-                  className="rounded-md px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50"
+              return (
+                <div
+                  key={task.id}
+                  className="rounded-lg bg-white p-4 shadow"
                 >
-                  Delete
-                </button>
-              </div>
-            ))}
+                  {isEditing ? (
+                    /* ==================================================
+                       EDIT MODE
+                    ================================================== */
+
+                    <div className="flex items-center gap-3">
+                      <input
+                        type="text"
+                        value={editingTitle}
+                        onChange={(event) =>
+                          setEditingTitle(event.target.value)
+                        }
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") {
+                            saveEdit(task);
+                          }
+
+                          if (event.key === "Escape") {
+                            cancelEditing();
+                          }
+                        }}
+                        autoFocus
+                        className="flex-1 rounded-md border border-gray-300 px-3 py-2 text-gray-900 outline-none focus:border-blue-500"
+                      />
+
+                      <button
+                        onClick={() => saveEdit(task)}
+                        className="rounded-md bg-green-600 px-4 py-2 text-sm font-medium text-white hover:bg-green-700"
+                      >
+                        Save
+                      </button>
+
+                      <button
+                        onClick={cancelEditing}
+                        className="rounded-md bg-gray-200 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-300"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    /* ==================================================
+                       NORMAL MODE
+                    ================================================== */
+
+                    <div className="flex items-center justify-between gap-4">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <input
+                          type="checkbox"
+                          checked={task.done}
+                          onChange={() => toggleTask(task)}
+                          className="h-5 w-5 shrink-0"
+                        />
+
+                        <span
+                          className={
+                            task.done
+                              ? "break-words text-gray-400 line-through"
+                              : "break-words text-gray-900"
+                          }
+                        >
+                          {task.title}
+                        </span>
+                      </div>
+
+                      <div className="flex shrink-0 gap-2">
+                        <button
+                          onClick={() => startEditing(task)}
+                          className="rounded-md px-3 py-2 text-sm font-medium text-blue-600 hover:bg-blue-50"
+                        >
+                          Edit
+                        </button>
+
+                        <button
+                          onClick={() => deleteTask(task.id)}
+                          className="rounded-md px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
