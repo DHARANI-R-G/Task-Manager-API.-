@@ -26,7 +26,10 @@ app = FastAPI(title="Task Manager API")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
+    allow_origins=[
+        "http://localhost:3000",
+        "https://task-manager-gcg4uiojq-rgdharani44-2692.vercel.app",
+    ],
     allow_methods=["*"],
     allow_headers=["*"],
 )
